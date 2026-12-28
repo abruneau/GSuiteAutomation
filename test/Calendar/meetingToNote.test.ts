@@ -508,6 +508,71 @@ Some additional notes here...`;
     });
   });
 
+  describe('update on an existing note', () => {
+    const existing = (body: string, name = '2024-01-15_Test_Meeting.md') => {
+      const file = {
+        ...mockDriveFile,
+        getName: jest.fn(() => name),
+        getBlob: jest.fn(() => ({ getDataAsString: () => body })),
+        setName: jest.fn().mockReturnThis(),
+        setContent: jest.fn().mockReturnThis(),
+      };
+      meetingNote.file = file as any;
+      return file;
+    };
+
+    it.each(['oppy:: [[Deal X]]', 'oppy::\n- [[Deal X]]'])(
+      'keeps a user-filled field the template leaves empty: %j',
+      oppy => {
+        const body = meetingNote.create().note.replace('oppy:: ', oppy);
+        const file = existing(body, 'old-name.md');
+
+        meetingNote.update();
+
+        expect(file.setContent.mock.calls[0][0]).toContain('[[Deal X]]');
+      }
+    );
+
+    it('keeps inline frontmatter tags', () => {
+      const body = meetingNote
+        .create()
+        .note.replace('tags:\n  - meeting', 'tags: [meeting, acme]');
+      const file = existing(body, 'old-name.md');
+
+      meetingNote.update();
+
+      expect(file.setContent.mock.calls[0][0]).toContain(
+        'tags: [meeting, acme]'
+      );
+    });
+
+    it('does not write when nothing changed', () => {
+      const file = existing(meetingNote.create().note);
+
+      meetingNote.update();
+
+      expect(file.setContent).not.toHaveBeenCalled();
+      expect(file.setName).not.toHaveBeenCalled();
+    });
+
+    it('still renames when only the file name changed', () => {
+      const file = existing(meetingNote.create().note, 'old-name.md');
+
+      meetingNote.update();
+
+      expect(file.setName).toHaveBeenCalledWith('2024-01-15_Test_Meeting.md');
+    });
+  });
+
+  it('fetches contacts once per run', () => {
+    const { buildContactMap } = require('../../src/Calendar/gcontacts');
+
+    meetingNote.create();
+    new MeetingNote(new Meeting(ctx, mockCalendarEvent as any)).create();
+
+    expect(buildContactMap).toHaveBeenCalledTimes(1);
+  });
+
   describe('markAsCancelled', () => {
     it('should add cancelled field to frontmatter', () => {
       const existingContent = `---

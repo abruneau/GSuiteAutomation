@@ -145,7 +145,7 @@ export class MeetingNote {
       if (!files.hasNext()) {
         const newFile = dir.createFile(this.fileName, this.note);
         // Store the file ID in event extended properties for future reference
-        this.storeNoteId(newFile.getId());
+        this.meeting.storeNoteId(newFile.getId());
         this.meeting.ctx.log.info(`Create note ${this.fileName}`);
       }
     }
@@ -480,37 +480,6 @@ export class MeetingNote {
 
     // Combine updated double-colon fields with user content
     return [...updatedDoubleColonLines, ...userContentSection];
-  }
-
-  private storeNoteId(fileId: string) {
-    // Store note file ID in event extended properties for reliable tracking
-    if (this.meeting.event.extendedProperties?.private) {
-      this.meeting.event.extendedProperties.private['note'] = fileId;
-    } else {
-      this.meeting.event.extendedProperties = {
-        private: { note: fileId },
-      };
-    }
-    // Persist to Calendar API so the note ID survives future syncs.
-    // Best-effort: rate limit errors are logged and skipped so the sync continues.
-    if (
-      !this.meeting.ctx.DEBUG &&
-      this.meeting.event.id &&
-      !this.meeting.isRecurring()
-    ) {
-      try {
-        const calendarId = CalendarApp.getDefaultCalendar().getId();
-        Calendar?.Events?.patch(
-          { extendedProperties: { private: { note: fileId } } },
-          calendarId,
-          this.meeting.event.id
-        );
-      } catch (e) {
-        this.meeting.ctx.log.warn(
-          `Could not persist note ID for ${this.meeting.title}: ${e}`
-        );
-      }
-    }
   }
 
   markAsCancelled() {

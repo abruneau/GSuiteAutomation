@@ -144,15 +144,21 @@ export class CalendarSync {
         `Processing meeting ${meeting.title}: ${meeting.event.status}`
       );
 
+      const isCancelled = meeting.event.status === 'cancelled';
+      if (this.config.colorize && !isCancelled) {
+        meeting.colorize();
+      }
+
+      // A series starts at its first occurrence, often long past. Its upcoming
+      // occurrences get their own notes and blockers.
+      if (meeting.event.recurrence) {
+        return;
+      }
+
       // Determine event status: new, updated, or cancelled
       const hasExistingNote = meeting.note() !== null;
       const hasExistingBlocker =
         meeting.blockers(this.cal) && meeting.blockers(this.cal)!.length > 0;
-      const isCancelled = meeting.event.status === 'cancelled';
-
-      if (this.config.colorize && !isCancelled) {
-        meeting.colorize();
-      }
 
       if (meeting.isExternal()) {
         if (isCancelled) {

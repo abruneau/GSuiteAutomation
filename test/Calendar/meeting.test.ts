@@ -174,6 +174,22 @@ describe('Meeting', () => {
       expect(DriveApp.getFolderById).toHaveBeenCalledWith('test-folder-id');
     });
 
+    it('finds the note of a moved occurrence under its new date', () => {
+      meeting = new Meeting(ctx, {
+        ...mockCalendarEvent,
+        recurringEventId: 'series-id',
+        originalStartTime: { dateTime: '2024-01-15T14:00:00Z' },
+        start: { dateTime: '2024-01-16T14:00:00Z' },
+      } as any);
+      meeting.fileName = jest.fn(d => d.slice(0, 10));
+      mockDriveFolder.getFilesByName.mockImplementation(((name: string) => ({
+        hasNext: () => name === '2024-01-16',
+        next: () => mockDriveFile,
+      })) as any);
+
+      expect(meeting.note()).toBe(mockDriveFile);
+    });
+
     it('should fallback to filename search when stored ID fails', () => {
       meeting.event.extendedProperties = {
         private: { note: 'invalid-file-id' },

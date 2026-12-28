@@ -111,6 +111,18 @@ export class CalendarSync {
     return this.process(items.filter(e => e.recurringEventId));
   }
 
+  /**
+   * Changing one occurrence can make the API report others of its series, past
+   * or months away. Those should not get a note yet.
+   */
+  private isInWindow(event: GoogleAppsScript.Calendar.Schema.Event): boolean {
+    const now = new Date();
+    return (
+      new Date(event.end?.dateTime || '') > now &&
+      new Date(event.start?.dateTime || '') < getRelativeDate(now, 5, 0, 0)
+    );
+  }
+
   private process(
     items: GoogleAppsScript.Calendar.Schema.Event[]
   ): [number, number] {
@@ -188,7 +200,10 @@ export class CalendarSync {
               // Note exists, update it
               meeting.updateNote();
               this.ctx.log.debug(`Updated note for ${meeting.title}`);
-            } else {
+            } else if (
+              !meeting.event.recurringEventId ||
+              this.isInWindow(meeting.event)
+            ) {
               // Create new note
               meeting.createNote();
               notes++;

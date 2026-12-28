@@ -433,6 +433,51 @@ describe('CalendarSync', () => {
       expect(mockMeeting.createBlocker).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['far-off occurrence', 40, 'series-id', null, 0, 0],
+      ['past occurrence', -10, 'series-id', null, 0, 0],
+      ['upcoming occurrence', 2, 'series-id', null, 1, 0],
+      ['far-off occurrence with a note', 40, 'series-id', {}, 0, 1],
+      ['far-off single meeting', 40, undefined, null, 1, 0],
+    ])(
+      'handles notes of a changed %s',
+      (_name, days, recurringEventId, note, created, updated) => {
+        const at = (hours: number) => ({
+          dateTime: new Date(
+            Date.now() + (days * 24 + hours) * 3600 * 1000
+          ).toISOString(),
+        });
+        const event = {
+          ...mockEvents.items[0],
+          recurringEventId,
+          start: at(0),
+          end: at(1),
+        };
+        (global as any).Calendar.Events.list.mockImplementation(
+          (_id: string, opts: any) => ({
+            items: opts.singleEvents ? [] : [event],
+          })
+        );
+        const mockMeeting = {
+          title: 'Weekly',
+          event,
+          note: jest.fn(() => note),
+          blockers: jest.fn(() => []),
+          isExternal: jest.fn(() => true),
+          createBlocker: jest.fn(() => true),
+          createNote: jest.fn(),
+          updateNote: jest.fn(),
+          colorize: jest.fn(),
+        };
+        (Meeting as jest.Mock).mockImplementationOnce(() => mockMeeting);
+
+        calendarSync.sync();
+
+        expect(mockMeeting.createNote).toHaveBeenCalledTimes(created);
+        expect(mockMeeting.updateNote).toHaveBeenCalledTimes(updated);
+      }
+    );
+
     it('reads every page of upcoming recurring instances', () => {
       const occurrence = (id: string) => ({
         ...mockEvents.items[0],

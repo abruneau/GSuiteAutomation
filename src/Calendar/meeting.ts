@@ -83,15 +83,19 @@ export class Meeting {
 
     // Fallback to filename search
     const dir = DriveApp.getFolderById(this.ctx.NOTES_FOLDER_ID);
-    const fileName = this.fileName(
-      this.event.originalStartTime?.dateTime || this.event.start?.dateTime || ''
-    );
-    const files = dir.getFilesByName(fileName);
-    if (files.hasNext()) {
-      const file = files.next();
-      // Store the file ID for future reference
-      this.storeNoteId(file.getId());
-      return file;
+    const start = this.event.start?.dateTime || '';
+    // A moved occurrence's note keeps its original date until it is updated
+    for (const date of [
+      this.event.originalStartTime?.dateTime || start,
+      start,
+    ]) {
+      const files = dir.getFilesByName(this.fileName(date));
+      if (files.hasNext()) {
+        const file = files.next();
+        // Store the file ID for future reference
+        this.storeNoteId(file.getId());
+        return file;
+      }
     }
     return null;
   }

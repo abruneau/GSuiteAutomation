@@ -362,6 +362,35 @@ describe('CalendarSync', () => {
       expect(mockProperties.setProperty).not.toHaveBeenCalled();
     });
 
+    it('colorizes a series but creates no note or blocker for it', () => {
+      const series = {
+        ...mockEvents.items[0],
+        recurrence: ['RRULE:FREQ=WEEKLY'],
+      };
+      (global as any).Calendar.Events.list.mockImplementation(
+        (_id: string, opts: any) => ({
+          items: opts.singleEvents ? [] : [series],
+        })
+      );
+      const mockMeeting = {
+        title: 'Weekly',
+        event: series,
+        note: jest.fn(() => null),
+        blockers: jest.fn(() => null),
+        isExternal: jest.fn(() => true),
+        createBlocker: jest.fn(() => true),
+        createNote: jest.fn(),
+        colorize: jest.fn(),
+      };
+      (Meeting as jest.Mock).mockImplementationOnce(() => mockMeeting);
+
+      calendarSync.sync();
+
+      expect(mockMeeting.colorize).toHaveBeenCalled();
+      expect(mockMeeting.createNote).not.toHaveBeenCalled();
+      expect(mockMeeting.createBlocker).not.toHaveBeenCalled();
+    });
+
     it('should process upcoming recurring instances outside the sync token', () => {
       const instance = {
         id: 'series-id_20240115T140000Z',

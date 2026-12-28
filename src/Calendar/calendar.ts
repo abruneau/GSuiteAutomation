@@ -8,6 +8,9 @@ export class CalendarSyncConfig {
   meetingToNote!: boolean;
 }
 
+/** Note file ID and end time, by occurrence ID */
+type OccurrenceNotes = { [eventId: string]: [string, string] };
+
 export class CalendarSync {
   ctx: Context;
   cal: GoogleAppsScript.Calendar.Calendar;
@@ -108,7 +111,68 @@ export class CalendarSync {
       items.push(...(events?.items ?? []));
       options.pageToken = events?.nextPageToken;
     } while (options.pageToken);
-    return this.process(items.filter(e => e.recurringEventId));
+    const occurrences = items.filter(e => e.recurringEventId);
+    const created = this.process(occurrences);
+    if (this.config.meetingToNote) {
+      try {
+        this.removeCancelledNotes(occurrences);
+      } catch (e) {
+        this.ctx.log.warn(`Could not clean up cancelled notes: ${e}`);
+      }
+    }
+    return created;
+  }
+
+  /**
+   * A cancelled occurrence can come back from the API with only its ID, so its
+   * note cannot be found from the event. Remember the notes of upcoming
+   * occurrences, and look up the ones that are no longer listed.
+   */
+  private removeCancelledNotes(
+    occurrences: GoogleAppsScript.Calendar.Schema.Event[]
+  ) {
+    const known: OccurrenceNotes = JSON.parse(
+      this.properties.getProperty('occurrenceNotes') || '{}'
+    );
+    const current: OccurrenceNotes = {};
+    for (const { id, end, extendedProperties } of occurrences) {
+      const { note, noteEvent } = extendedProperties?.private ?? {};
+      if (id && note && noteEvent === id && end?.dateTime) {
+        current[id] = [note, end.dateTime];
+      }
+    }
+
+    const listed = new Set(occurrences.map(e => e.id));
+    const cancelled: string[] = [];
+    for (const [id, [note, end]] of Object.entries(known)) {
+      if (listed.has(id) || new Date(end) <= new Date()) continue;
+      if (this.isCancelled(id)) cancelled.push(note);
+      else current[id] = [note, end];
+    }
+
+    const used = new Set(Object.values(current).map(([note]) => note));
+    for (const note of cancelled.filter(n => !used.has(n))) {
+      this.ctx.log.info(`Trash note ${note}: its occurrence was cancelled`);
+      if (this.ctx.DEBUG) continue;
+      try {
+        DriveApp.getFileById(note).setTrashed(true);
+      } catch (e) {
+        this.ctx.log.warn(`Could not trash note ${note}: ${e}`);
+      }
+    }
+    if (!this.ctx.DEBUG) {
+      this.properties.setProperty('occurrenceNotes', JSON.stringify(current));
+    }
+  }
+
+  private isCancelled(eventId: string): boolean {
+    try {
+      const event = Calendar?.Events?.get(this.cal.getId(), eventId);
+      return event?.status === 'cancelled';
+    } catch (e) {
+      this.ctx.log.warn(`Could not check event ${eventId}: ${e}`);
+      return false;
+    }
   }
 
   /**
@@ -174,7 +238,11 @@ export class CalendarSync {
           if (this.config.blocker && hasExistingBlocker) {
             meeting.removeBlocker(this.cal);
           }
-          if (this.config.meetingToNote && hasExistingNote) {
+          // Cancelling a series can also report occurrences that took place
+          const canRemoveNote =
+            !meeting.event.recurringEventId ||
+            new Date(meeting.event.end?.dateTime || '') > new Date();
+          if (this.config.meetingToNote && hasExistingNote && canRemoveNote) {
             meeting.removeNote();
           }
           this.ctx.log.debug(`Meeting ${meeting.title} was cancelled`);

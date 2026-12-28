@@ -85,11 +85,12 @@ export class Meeting {
     const dir = DriveApp.getFolderById(this.ctx.NOTES_FOLDER_ID);
     const start = this.event.start?.dateTime || '';
     // A moved occurrence's note keeps its original date until it is updated
-    for (const date of [
-      this.event.originalStartTime?.dateTime || start,
-      start,
-    ]) {
-      const files = dir.getFilesByName(this.fileName(date));
+    const fileNames = new Set([
+      this.fileName(this.event.originalStartTime?.dateTime || start),
+      this.fileName(start),
+    ]);
+    for (const fileName of fileNames) {
+      const files = dir.getFilesByName(fileName);
       if (files.hasNext()) {
         const file = files.next();
         // Store the file ID for future reference

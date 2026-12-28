@@ -34,7 +34,6 @@ export class CalendarSync {
     } else {
       if (fullSync) {
         this.properties.deleteProperty('syncToken');
-        this.properties.deleteProperty('pageToken');
       }
       // Sync events from today
       this.ctx.log.debug('Performing full sync');
@@ -81,7 +80,6 @@ export class CalendarSync {
     // Only the last page has a sync token
     if (!this.ctx.DEBUG) {
       this.properties.setProperty('syncToken', events?.nextSyncToken || '');
-      this.properties.setProperty('pageToken', '');
       this.ctx.log.debug('Sync token updated: ' + events?.nextSyncToken);
     }
 

@@ -342,7 +342,6 @@ describe('CalendarSync', () => {
       calendarSync.sync(true);
 
       expect(mockProperties.deleteProperty).toHaveBeenCalledWith('syncToken');
-      expect(mockProperties.deleteProperty).toHaveBeenCalledWith('pageToken');
       expect((global as any).Calendar.Events.list).toHaveBeenCalledWith(
         'test-calendar-id',
         expect.objectContaining({
@@ -388,7 +387,6 @@ describe('CalendarSync', () => {
         'syncToken',
         'next-sync-token'
       );
-      expect(mockProperties.setProperty).toHaveBeenCalledWith('pageToken', '');
     });
 
     it('should not update sync token in DEBUG mode', () => {

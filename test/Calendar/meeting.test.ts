@@ -174,6 +174,18 @@ describe('Meeting', () => {
       expect(DriveApp.getFolderById).toHaveBeenCalledWith('test-folder-id');
     });
 
+    it('searches Drive once when the occurrence has not moved', () => {
+      meeting = new Meeting(ctx, {
+        ...mockCalendarEvent,
+        recurringEventId: 'series-id',
+        originalStartTime: mockCalendarEvent.start,
+      } as any);
+
+      meeting.note();
+
+      expect(mockDriveFolder.getFilesByName).toHaveBeenCalledTimes(1);
+    });
+
     it('finds the note of a moved occurrence under its new date', () => {
       meeting = new Meeting(ctx, {
         ...mockCalendarEvent,

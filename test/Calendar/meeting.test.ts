@@ -174,6 +174,24 @@ describe('Meeting', () => {
       expect(DriveApp.getFolderById).toHaveBeenCalledWith('test-folder-id');
     });
 
+    it("uses an occurrence's own stored ID, even moved twice or renamed", () => {
+      (DriveApp.getFileById as jest.Mock).mockReturnValue(mockDriveFile);
+      meeting = new Meeting(ctx, {
+        ...mockCalendarEvent,
+        id: 'series-id_20240115T140000Z',
+        recurringEventId: 'series-id',
+        summary: 'New title',
+        start: { dateTime: '2024-01-17T14:00:00Z' },
+        extendedProperties: {
+          private: { note: 'own-id', noteEvent: 'series-id_20240115T140000Z' },
+        },
+      } as any);
+
+      expect(meeting.note()).toBe(mockDriveFile);
+      expect(DriveApp.getFileById).toHaveBeenCalledWith('own-id');
+      expect(DriveApp.getFolderById).not.toHaveBeenCalled();
+    });
+
     it('searches Drive once when the occurrence has not moved', () => {
       meeting = new Meeting(ctx, {
         ...mockCalendarEvent,
@@ -282,6 +300,27 @@ describe('Meeting', () => {
         { extendedProperties: { private: { note: 'new-file-id' } } },
         'test-calendar-id',
         'test-event-id'
+      );
+    });
+
+    it('should persist which occurrence the note belongs to', () => {
+      meeting = new Meeting(ctx, {
+        ...mockCalendarEvent,
+        id: 'occurrence-id',
+        recurringEventId: 'series-id',
+        extendedProperties: { private: {} },
+      } as any);
+
+      (meeting as any).storeNoteId('new-file-id');
+
+      expect((global as any).Calendar.Events.patch).toHaveBeenCalledWith(
+        {
+          extendedProperties: {
+            private: { note: 'new-file-id', noteEvent: 'occurrence-id' },
+          },
+        },
+        'test-calendar-id',
+        'occurrence-id'
       );
     });
 

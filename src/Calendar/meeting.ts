@@ -60,18 +60,16 @@ export class Meeting {
       .filter(e => e.getTitle() === 'block');
   }
 
-  /**
-   * Instances inherit the series' extendedProperties, so a stored note ID on a
-   * recurring event points every occurrence at the same note.
-   */
-  isRecurring(): boolean {
-    return !!(this.event.recurrence || this.event.recurringEventId);
-  }
-
   note(): GoogleAppsScript.Drive.File | null {
     // First try to get note by stored file ID
-    const noteId = this.event.extendedProperties?.private?.note;
-    if (noteId && !this.isRecurring()) {
+    // Occurrences inherit the series' properties, so an ID stored on one only
+    // counts if it was stored for that occurrence
+    const { note: noteId, noteEvent } =
+      this.event.extendedProperties?.private ?? {};
+    if (
+      noteId &&
+      (!this.event.recurringEventId || noteEvent === this.event.id)
+    ) {
       try {
         return DriveApp.getFileById(noteId);
       } catch (e) {
@@ -101,22 +99,23 @@ export class Meeting {
     return null;
   }
 
-  private storeNoteId(fileId: string) {
+  storeNoteId(fileId: string) {
     // Store note file ID in event extended properties for reliable tracking
-    if (this.event.extendedProperties?.private) {
-      this.event.extendedProperties.private['note'] = fileId;
-    } else {
-      this.event.extendedProperties = {
-        private: { note: fileId },
-      };
+    const stored: { [k: string]: string } = { note: fileId };
+    if (this.event.recurringEventId && this.event.id) {
+      stored.noteEvent = this.event.id;
     }
+    this.event.extendedProperties = {
+      ...this.event.extendedProperties,
+      private: { ...this.event.extendedProperties?.private, ...stored },
+    };
     // Persist to Calendar API so the note ID survives future syncs.
     // Best-effort: rate limit errors are logged and skipped so the sync continues.
-    if (!this.ctx.DEBUG && this.event.id && !this.isRecurring()) {
+    if (!this.ctx.DEBUG && this.event.id && !this.event.recurrence) {
       try {
         const calendarId = CalendarApp.getDefaultCalendar().getId();
         Calendar?.Events?.patch(
-          { extendedProperties: { private: { note: fileId } } },
+          { extendedProperties: { private: stored } },
           calendarId,
           this.event.id
         );

@@ -143,21 +143,35 @@ export class CalendarSync {
     }
 
     const listed = new Set(occurrences.map(e => e.id));
-    const cancelled: string[] = [];
-    for (const [id, [note, end]] of Object.entries(known)) {
-      if (listed.has(id) || new Date(end) <= new Date()) continue;
-      if (this.isCancelled(id)) cancelled.push(note);
-      else current[id] = [note, end];
+    const ended: OccurrenceNotes = {};
+    const cancelled: OccurrenceNotes = {};
+    for (const [id, entry] of Object.entries(known)) {
+      if (listed.has(id)) continue;
+      if (new Date(entry[1]) <= new Date()) ended[id] = entry;
+      else if (this.isCancelled(id)) cancelled[id] = entry;
+      else current[id] = entry;
     }
 
-    const used = new Set(Object.values(current).map(([note]) => note));
-    for (const note of cancelled.filter(n => !used.has(n))) {
+    const notesOf = (entries: OccurrenceNotes) =>
+      Object.values(entries).map(([note]) => note);
+    // Two occurrences on the same day can share a note: remember the one that
+    // took place for as long as the other could still be cancelled
+    const unfinished = new Set([...notesOf(current), ...notesOf(cancelled)]);
+    for (const [id, entry] of Object.entries(ended)) {
+      if (unfinished.has(entry[0])) current[id] = entry;
+    }
+
+    const used = new Set(notesOf(current));
+    for (const [id, entry] of Object.entries(cancelled)) {
+      const [note] = entry;
+      if (used.has(note)) continue;
       this.ctx.log.info(`Trash note ${note}: its occurrence was cancelled`);
       if (this.ctx.DEBUG) continue;
       try {
         DriveApp.getFileById(note).setTrashed(true);
       } catch (e) {
         this.ctx.log.warn(`Could not trash note ${note}: ${e}`);
+        current[id] = entry;
       }
     }
     if (!this.ctx.DEBUG) {
@@ -238,11 +252,13 @@ export class CalendarSync {
           if (this.config.blocker && hasExistingBlocker) {
             meeting.removeBlocker(this.cal);
           }
-          // Cancelling a series can also report occurrences that took place
-          const canRemoveNote =
-            !meeting.event.recurringEventId ||
-            new Date(meeting.event.end?.dateTime || '') > new Date();
-          if (this.config.meetingToNote && hasExistingNote && canRemoveNote) {
+          // removeCancelledNotes handles occurrences: cancelling a series can
+          // also report the ones that took place
+          if (
+            this.config.meetingToNote &&
+            hasExistingNote &&
+            !meeting.event.recurringEventId
+          ) {
             meeting.removeNote();
           }
           this.ctx.log.debug(`Meeting ${meeting.title} was cancelled`);

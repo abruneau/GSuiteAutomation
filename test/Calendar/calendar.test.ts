@@ -357,15 +357,35 @@ describe('CalendarSync', () => {
         expect(file.setTrashed).not.toHaveBeenCalled();
       });
 
-      it('moves on when the note file no longer exists', () => {
+      it('retries when trashing the note fails', () => {
         get.mockReturnValue({ id: 'a', status: 'cancelled' });
-        (DriveApp.getFileById as jest.Mock).mockImplementation(() => {
-          throw new Error('File not found');
+        (DriveApp.getFileById as jest.Mock).mockImplementationOnce(() => {
+          throw new Error('Service error: Drive');
         });
 
         syncThenRemove([occurrence('b', 'note-b')]);
+        expect(file.setTrashed).not.toHaveBeenCalled();
 
+        calendarSync.sync();
+        expect(file.setTrashed).toHaveBeenCalledTimes(1);
         expect(Object.keys(JSON.parse(stored.occurrenceNotes))).toEqual(['b']);
+      });
+
+      it('keeps a note shared with an occurrence that took place', () => {
+        get.mockReturnValue({ id: 'later', status: 'cancelled' });
+        stored.occurrenceNotes = JSON.stringify({
+          ended: ['shared-note', inHours(-1)],
+          later: ['shared-note', inHours(5)],
+        });
+        upcoming = [occurrence('later', 'shared-note')];
+        calendarSync.sync();
+        upcoming = [];
+
+        calendarSync.sync();
+        calendarSync.sync();
+
+        expect(file.setTrashed).not.toHaveBeenCalled();
+        expect(stored.occurrenceNotes).toBe('{}');
       });
 
       it('trashes nothing in DEBUG mode', () => {
@@ -381,12 +401,12 @@ describe('CalendarSync', () => {
       });
 
       it.each([
-        ['past', -25, 0],
-        ['undated', NaN, 0],
-        ['upcoming', 24, 1],
+        ['past', -25],
+        ['undated', NaN],
+        ['upcoming', 24],
       ])(
-        'handles a %s occurrence reported as cancelled with its details',
-        (_name, hours, removed) => {
+        'leaves the note of a cancelled %s occurrence to the cleanup',
+        (_name, hours) => {
           const event = {
             ...occurrence('a', 'note-a'),
             status: 'cancelled',
@@ -409,7 +429,7 @@ describe('CalendarSync', () => {
 
           calendarSync.sync();
 
-          expect(mockMeeting.removeNote).toHaveBeenCalledTimes(removed);
+          expect(mockMeeting.removeNote).not.toHaveBeenCalled();
         }
       );
     });

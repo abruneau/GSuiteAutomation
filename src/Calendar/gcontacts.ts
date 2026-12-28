@@ -1,6 +1,6 @@
 /**
  * Build a Map<email, displayName> from the authenticated user's Google Contacts.
- * Called once per MeetingNote creation to resolve attendee names.
+ * Cached on the Context, so it runs once per execution.
  * Returns an empty map on any failure — callers fall back to email parsing.
  *
  * Uses UrlFetchApp instead of the People advanced service because the GAS

@@ -91,7 +91,7 @@ export class MeetingNote {
       'yyyy-MM-dd HH:mm'
     );
     const accounts = this.findCompany().map(a => '[[' + a + ']]');
-    const contactMap = buildContactMap();
+    const contactMap = (this.meeting.ctx.contacts ??= buildContactMap());
 
     // Create stub contacts for attendees not found in GContacts
     for (const a of this.meeting.event.attendees ?? []) {
@@ -165,6 +165,14 @@ export class MeetingNote {
     try {
       const existingContent = this.file.getBlob().getDataAsString();
       const updatedContent = this.updateNoteContent(existingContent);
+
+      if (
+        updatedContent === existingContent &&
+        this.file.getName() === this.fileName
+      ) {
+        this.meeting.ctx.log.debug(`Note ${this.fileName} is up to date`);
+        return;
+      }
 
       this.file.setName(this.fileName).setContent(updatedContent);
       this.meeting.ctx.log.info(`Updated note ${this.fileName}`);
@@ -321,7 +329,10 @@ export class MeetingNote {
         const keyTrimmed = key.trim();
         const value = valueParts.join(':').trim();
 
-        if (newFields.has(keyTrimmed)) {
+        if (value && newFields.get(keyTrimmed) === '') {
+          updatedLines.push(line);
+          processedKeys.add(keyTrimmed);
+        } else if (newFields.has(keyTrimmed)) {
           // Update the field, preserving original formatting
           const newValue = newFields.get(keyTrimmed)!;
           if (line.includes(': ')) {
@@ -425,7 +436,12 @@ export class MeetingNote {
         const keyTrimmed = key.trim() + '::';
         const value = valueParts.join('::').trim();
 
-        if (newFields.has(keyTrimmed)) {
+        if (newFields.get(keyTrimmed)?.join('') === '') {
+          // The template has no value: keep the user's, including extra lines
+          updatedDoubleColonLines.push(`${keyTrimmed} ${value}`);
+          processedKeys.add(keyTrimmed);
+          skipUntilNextField = false;
+        } else if (newFields.has(keyTrimmed)) {
           // Update the field with new value
           const newValue = newFields.get(keyTrimmed)!;
           updatedDoubleColonLines.push(`${keyTrimmed} ${newValue[0]}`);

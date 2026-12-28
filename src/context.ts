@@ -15,6 +15,7 @@ export class Context {
   tbpLabel!: GoogleAppsScript.Gmail.GmailLabel;
   ACCOUNTS!: DomainDatabase;
   tldsDB!: TldDatabase;
+  contacts?: Map<string, string>;
   initialized = false;
   log: Log;
 

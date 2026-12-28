@@ -44,14 +44,14 @@ describe('buildContactMap', () => {
   });
 
   it('maps each email to the contact display name', () => {
-    const map = buildContactMap();
+    const map = buildContactMap()!;
     expect(map.get('john.doe@acme.com')).toBe('John Doe');
     expect(map.get('jane@acme.com')).toBe('Jane Smith');
     expect(map.get('jane.smith@personal.com')).toBe('Jane Smith');
   });
 
   it('skips contacts with no name', () => {
-    const map = buildContactMap();
+    const map = buildContactMap()!;
     expect(map.has('noname@acme.com')).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe('buildContactMap', () => {
     mockFetch.mockReturnValueOnce({
       getContentText: jest.fn(() => JSON.stringify({})),
     });
-    const map = buildContactMap();
+    const map = buildContactMap()!;
     expect(map.size).toBe(0);
   });
 
@@ -70,9 +70,16 @@ describe('buildContactMap', () => {
     mockFetch.mockImplementationOnce(() => {
       throw new Error('API error');
     });
-    const map = buildContactMap();
-    expect(map.size).toBe(0);
+    expect(buildContactMap()).toBeNull();
     consoleSpy.mockRestore();
+  });
+
+  it('lets HTTP errors throw so they are not read as "no contacts"', () => {
+    buildContactMap();
+    expect(mockFetch).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ muteHttpExceptions: true })
+    );
   });
 
   it('calls the correct People API endpoint with auth token', () => {
@@ -113,7 +120,7 @@ describe('buildContactMap', () => {
         ),
       });
 
-    const map = buildContactMap();
+    const map = buildContactMap()!;
     expect(map.get('p1@acme.com')).toBe('Page One');
     expect(map.get('p2@acme.com')).toBe('Page Two');
     expect(mockFetch).toHaveBeenCalledTimes(2);

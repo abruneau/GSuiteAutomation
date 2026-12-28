@@ -773,6 +773,17 @@ Some content here`;
     });
   });
 
+  it('creates no stub contacts when contacts could not be fetched', () => {
+    const { createStubContact } = require('../../src/Calendar/stubContact');
+    const { buildContactMap } = require('../../src/Calendar/gcontacts');
+    (buildContactMap as jest.Mock).mockReturnValueOnce(null);
+
+    meetingNote.create();
+
+    expect(createStubContact).not.toHaveBeenCalled();
+    expect(meetingNote.note).toContain('[[Test User]] test@example.com');
+  });
+
   describe('room resource attendees', () => {
     const eventWithRoom = () => ({
       ...mockCalendarEvent,

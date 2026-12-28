@@ -36,13 +36,8 @@ export class CalendarSync {
         this.properties.deleteProperty('syncToken');
         this.properties.deleteProperty('pageToken');
       }
-      if (this.properties.getProperty('pageToken')) {
-        this.ctx.log.debug('Resuming sync');
-        options.pageToken = this.properties.getProperty('pageToken');
-      } else {
-        // Sync events from today
-        this.ctx.log.debug('Performing full sync');
-      }
+      // Sync events from today
+      this.ctx.log.debug('Performing full sync');
       options.singleEvents = false;
       options.timeMin = new Date().toISOString();
       options.timeMax = getRelativeDate(new Date(), 5, 0, 0).toISOString();
@@ -51,10 +46,8 @@ export class CalendarSync {
 
     // Retrieve events one page at a time.
     let events: GoogleAppsScript.Calendar.Schema.Events | undefined;
-    let pageToken;
     let blockers = 0;
     let notes = 0;
-    let pageCount = 0;
     do {
       try {
         events = Calendar?.Events?.list(this.cal.getId(), options);
@@ -63,8 +56,7 @@ export class CalendarSync {
         // if so, perform a full sync instead.
         if (
           e instanceof Error &&
-          e.message ===
-            'Sync token is no longer valid, a full sync is required.'
+          e.message.includes('Sync token is no longer valid')
         ) {
           this.ctx.log.debug(e.message);
           this.properties.deleteProperty('syncToken');
@@ -83,14 +75,15 @@ export class CalendarSync {
       blockers += b;
       notes += n;
 
-      pageToken = events?.nextPageToken;
-      pageCount++;
-      if (!this.ctx.DEBUG) {
-        this.properties.setProperty('syncToken', events?.nextSyncToken || '');
-        this.properties.setProperty('pageToken', events?.nextPageToken || '');
-        this.ctx.log.debug('Sync token updated: ' + events?.nextSyncToken);
-      }
-    } while (pageToken && pageCount < 5);
+      options.pageToken = events?.nextPageToken;
+    } while (options.pageToken);
+
+    // Only the last page has a sync token
+    if (!this.ctx.DEBUG) {
+      this.properties.setProperty('syncToken', events?.nextSyncToken || '');
+      this.properties.setProperty('pageToken', '');
+      this.ctx.log.debug('Sync token updated: ' + events?.nextSyncToken);
+    }
 
     const [b, n] = this.processRecurringInstances();
     blockers += b;

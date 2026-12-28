@@ -287,6 +287,50 @@ describe('CalendarSync', () => {
       expect(calendarSync.sync).toHaveBeenCalledWith(true);
     });
 
+    it('recovers when Apps Script prefixes the expired token error', () => {
+      calendarSync.syncToken = 'expired';
+      (global as any).Calendar.Events.list.mockImplementation(
+        (_id: string, opts: any) => {
+          if (opts.syncToken) {
+            throw new Error(
+              'API call to calendar.events.list failed with error: Sync token is no longer valid, a full sync is required.'
+            );
+          }
+          return { items: [], nextSyncToken: 'fresh' };
+        }
+      );
+
+      calendarSync.sync();
+
+      expect(mockProperties.setProperty).toHaveBeenCalledWith(
+        'syncToken',
+        'fresh'
+      );
+    });
+
+    it('reads every page and saves only the final sync token', () => {
+      calendarSync.syncToken = 'current';
+      const pages: any[] = [];
+      (global as any).Calendar.Events.list.mockImplementation(
+        (_id: string, opts: any) => {
+          if (opts.singleEvents) return { items: [] };
+          pages.push([opts.syncToken, opts.pageToken]);
+          return pages.length < 7
+            ? { items: [], nextPageToken: `p${pages.length + 1}` }
+            : { items: [], nextSyncToken: 'final' };
+        }
+      );
+
+      calendarSync.sync();
+
+      expect(pages[0]).toEqual(['current', undefined]);
+      expect(pages[6]).toEqual(['current', 'p7']);
+      const saved = mockProperties.setProperty.mock.calls.filter(
+        ([key]) => key === 'syncToken'
+      );
+      expect(saved).toEqual([['syncToken', 'final']]);
+    });
+
     it('should handle full sync', () => {
       // Mock Calendar.Events.list to return empty result to prevent infinite loop
       (global as any).Calendar.Events.list.mockReturnValue({

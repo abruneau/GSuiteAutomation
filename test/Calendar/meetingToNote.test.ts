@@ -708,6 +708,61 @@ Some content here`;
     });
   });
 
+  describe('room resource attendees', () => {
+    const eventWithRoom = () => ({
+      ...mockCalendarEvent,
+      attendees: [
+        { email: 'test@example.com', displayName: 'Test User', self: false },
+        {
+          email: 'acme.com_38383934@resource.calendar.google.com',
+          displayName: 'Paris Office - Room 1',
+          self: false,
+          resource: true,
+        },
+      ],
+    });
+
+    it('omits room resources from the attendee list', () => {
+      const note = new MeetingNote(new Meeting(ctx, eventWithRoom() as any));
+      note.create();
+
+      expect(note.note).toContain('test@example.com');
+      expect(note.note).not.toContain('resource.calendar.google.com');
+      expect(note.note).not.toContain('Paris Office');
+    });
+
+    it('does not create stub contacts for room resources', () => {
+      const { createStubContact } = require('../../src/Calendar/stubContact');
+      const { buildContactMap } = require('../../src/Calendar/gcontacts');
+      (buildContactMap as jest.Mock).mockReturnValue(new Map());
+
+      const note = new MeetingNote(new Meeting(ctx, eventWithRoom() as any));
+      note.create();
+
+      expect(createStubContact).not.toHaveBeenCalledWith(
+        ctx,
+        'acme.com_38383934@resource.calendar.google.com',
+        expect.any(String)
+      );
+    });
+
+    it('does not resolve google.com as an account from a room resource', () => {
+      ctx.ACCOUNTS = {
+        get: jest.fn((domain: string) =>
+          domain === 'google.com'
+            ? { name: 'Google' }
+            : { name: 'Test Company' }
+        ),
+      } as any;
+
+      const note = new MeetingNote(new Meeting(ctx, eventWithRoom() as any));
+      note.create();
+
+      expect(note.note).toContain('account:: [[Test Company]]');
+      expect(note.note).not.toContain('[[Google]]');
+    });
+  });
+
   describe('attendee deduplication', () => {
     it('deduplicates attendees who appear as both attendee and organizer', () => {
       const eventWithDuplicate = {

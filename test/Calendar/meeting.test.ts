@@ -161,6 +161,19 @@ describe('Meeting', () => {
       expect(result).toBe(mockDriveFile);
     });
 
+    it('should ignore stored ID on recurring instances (inherited from series)', () => {
+      meeting = new Meeting(ctx, {
+        ...mockCalendarEvent,
+        recurringEventId: 'series-id',
+        extendedProperties: { private: { note: 'series-note-id' } },
+      } as any);
+
+      meeting.note();
+
+      expect(DriveApp.getFileById).not.toHaveBeenCalled();
+      expect(DriveApp.getFolderById).toHaveBeenCalledWith('test-folder-id');
+    });
+
     it('should fallback to filename search when stored ID fails', () => {
       meeting.event.extendedProperties = {
         private: { note: 'invalid-file-id' },
@@ -244,6 +257,19 @@ describe('Meeting', () => {
       );
     });
 
+    it('should not persist note ID on recurring events', () => {
+      meeting = new Meeting(ctx, {
+        ...mockCalendarEvent,
+        id: 'series-id',
+        recurrence: ['RRULE:FREQ=WEEKLY'],
+        extendedProperties: { private: {} },
+      } as any);
+
+      (meeting as any).storeNoteId('new-file-id');
+
+      expect((global as any).Calendar.Events.patch).not.toHaveBeenCalled();
+    });
+
     it('should not call Calendar API in DEBUG mode', () => {
       ctx.DEBUG = true;
       meeting.event.id = 'test-event-id';
@@ -276,6 +302,53 @@ describe('Meeting', () => {
       expect(attendees.map(a => a.email)).toContain('test@example.com');
       expect(attendees.map(a => a.email)).toContain('organizer@example.com');
       expect(attendees.map(a => a.email)).toContain('creator@example.com');
+    });
+
+    it('should exclude room resources flagged with resource: true', () => {
+      const eventWithRoom = {
+        ...mockCalendarEvent,
+        attendees: [
+          { email: 'test@example.com', displayName: 'Test User', self: false },
+          {
+            email: 'acme.com_38383934@resource.calendar.google.com',
+            displayName: 'Paris Office - Meeting Room',
+            self: false,
+            resource: true,
+          },
+        ],
+      };
+      const mtg = new Meeting(ctx, eventWithRoom as any);
+
+      const emails = mtg.attendees().map(a => a.email);
+      expect(emails).toContain('test@example.com');
+      expect(emails).not.toContain(
+        'acme.com_38383934@resource.calendar.google.com'
+      );
+    });
+
+    it('should exclude calendar.google.com attendees without the resource flag', () => {
+      const eventWithRoom = {
+        ...mockCalendarEvent,
+        attendees: [
+          { email: 'test@example.com', displayName: 'Test User', self: false },
+          {
+            email: 'abc123@resource.calendar.google.com',
+            displayName: 'Room A',
+            self: false,
+          },
+          {
+            email: 'xyz@group.calendar.google.com',
+            displayName: 'Team Calendar',
+            self: false,
+          },
+        ],
+      };
+      const mtg = new Meeting(ctx, eventWithRoom as any);
+
+      const emails = mtg.attendees().map(a => a.email);
+      expect(emails).toContain('test@example.com');
+      expect(emails).not.toContain('abc123@resource.calendar.google.com');
+      expect(emails).not.toContain('xyz@group.calendar.google.com');
     });
 
     it('should filter out empty emails', () => {

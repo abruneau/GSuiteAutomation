@@ -79,83 +79,120 @@ export class CalendarSync {
         }
       }
 
-      // deduplicate events by id before processing
-      const meetings = events?.items
-        ?.filter(
-          (obj1, i, arr) => arr.findIndex(obj2 => obj2.id === obj1.id) === i
-        )
-        .map(i => new Meeting(this.ctx, i));
+      const [b, n] = this.process(events?.items ?? []);
+      blockers += b;
+      notes += n;
 
-      if (meetings?.length) {
-        this.ctx.log.info(`${meetings.length} events to process`);
-        if (!this.ctx.initialized) {
-          this.ctx.init();
-        }
-      } else {
-        this.ctx.log.info('No events found.');
+      pageToken = events?.nextPageToken;
+      pageCount++;
+      if (!this.ctx.DEBUG) {
+        this.properties.setProperty('syncToken', events?.nextSyncToken || '');
+        this.properties.setProperty('pageToken', events?.nextPageToken || '');
+        this.ctx.log.debug('Sync token updated: ' + events?.nextSyncToken);
+      }
+    } while (pageToken && pageCount < 5);
+
+    const [b, n] = this.processRecurringInstances();
+    blockers += b;
+    notes += n;
+
+    this.ctx.log.info(blockers + ' blockers created');
+    this.ctx.log.info(notes + ' notes created');
+  }
+
+  /**
+   * The sync-token pass only sees series masters and changed instances, so an
+   * unchanged occurrence entering the window would never get a note.
+   */
+  private processRecurringInstances(): [number, number] {
+    // ponytail: first page only (250 events), paginate if the window ever holds more
+    const events = Calendar?.Events?.list(this.cal.getId(), {
+      singleEvents: true,
+      eventTypes: 'default',
+      timeMin: new Date().toISOString(),
+      timeMax: getRelativeDate(new Date(), 5, 0, 0).toISOString(),
+    });
+    return this.process(events?.items?.filter(e => e.recurringEventId) ?? []);
+  }
+
+  private process(
+    items: GoogleAppsScript.Calendar.Schema.Event[]
+  ): [number, number] {
+    let blockers = 0;
+    let notes = 0;
+    // deduplicate events by id before processing
+    const meetings = items
+      .filter(
+        (obj1, i, arr) => arr.findIndex(obj2 => obj2.id === obj1.id) === i
+      )
+      .map(i => new Meeting(this.ctx, i));
+
+    if (meetings.length) {
+      this.ctx.log.info(`${meetings.length} events to process`);
+      if (!this.ctx.initialized) {
+        this.ctx.init();
+      }
+    } else {
+      this.ctx.log.info('No events found.');
+    }
+
+    meetings.forEach(meeting => {
+      if (meeting.title === 'block') {
+        return;
+      }
+      this.ctx.log.debug(
+        `Processing meeting ${meeting.title}: ${meeting.event.status}`
+      );
+
+      // Determine event status: new, updated, or cancelled
+      const hasExistingNote = meeting.note() !== null;
+      const hasExistingBlocker =
+        meeting.blockers(this.cal) && meeting.blockers(this.cal)!.length > 0;
+      const isCancelled = meeting.event.status === 'cancelled';
+
+      if (this.config.colorize && !isCancelled) {
+        meeting.colorize();
       }
 
-      meetings?.forEach(meeting => {
-        if (meeting.title === 'block') {
-          return;
-        }
-        this.ctx.log.debug(
-          `Processing meeting ${meeting.title}: ${meeting.event.status}`
-        );
-
-        // Determine event status: new, updated, or cancelled
-        const hasExistingNote = meeting.note() !== null;
-        const hasExistingBlocker =
-          meeting.blockers(this.cal) && meeting.blockers(this.cal)!.length > 0;
-        const isCancelled = meeting.event.status === 'cancelled';
-
-        if (this.config.colorize && !isCancelled) {
-          meeting.colorize();
-        }
-
-        if (meeting.isExternal()) {
-          if (isCancelled) {
-            // Handle cancelled external events
-            if (this.config.blocker && hasExistingBlocker) {
-              meeting.removeBlocker(this.cal);
-            }
-            if (this.config.meetingToNote && hasExistingNote) {
-              meeting.removeNote();
-            }
-            this.ctx.log.debug(`Meeting ${meeting.title} was cancelled`);
-          } else if (meeting.event.start?.date) {
-            // All-day event - skip processing
-            const start = new Date(meeting.event.start.date);
-            this.ctx.log.info(
-              `${meeting.title} (${start.toLocaleDateString()})`
-            );
-          } else {
-            // Handle non-cancelled external events
-            if (this.config.blocker) {
-              if (hasExistingBlocker) {
-                // Blocker already exists, no action needed
-                this.ctx.log.debug(
-                  `Blocker for ${meeting.title} already exists`
-                );
-              } else {
-                if (meeting.createBlocker(this.cal)) {
-                  blockers++;
-                }
-              }
-            }
-
-            if (this.config.meetingToNote) {
-              if (hasExistingNote) {
-                // Note exists, update it
-                meeting.updateNote();
-                this.ctx.log.debug(`Updated note for ${meeting.title}`);
-              } else {
-                // Create new note
-                meeting.createNote();
-                notes++;
+      if (meeting.isExternal()) {
+        if (isCancelled) {
+          // Handle cancelled external events
+          if (this.config.blocker && hasExistingBlocker) {
+            meeting.removeBlocker(this.cal);
+          }
+          if (this.config.meetingToNote && hasExistingNote) {
+            meeting.removeNote();
+          }
+          this.ctx.log.debug(`Meeting ${meeting.title} was cancelled`);
+        } else if (meeting.event.start?.date) {
+          // All-day event - skip processing
+          const start = new Date(meeting.event.start.date);
+          this.ctx.log.info(`${meeting.title} (${start.toLocaleDateString()})`);
+        } else {
+          // Handle non-cancelled external events
+          if (this.config.blocker) {
+            if (hasExistingBlocker) {
+              // Blocker already exists, no action needed
+              this.ctx.log.debug(`Blocker for ${meeting.title} already exists`);
+            } else {
+              if (meeting.createBlocker(this.cal)) {
+                blockers++;
               }
             }
           }
+
+          if (this.config.meetingToNote) {
+            if (hasExistingNote) {
+              // Note exists, update it
+              meeting.updateNote();
+              this.ctx.log.debug(`Updated note for ${meeting.title}`);
+            } else {
+              // Create new note
+              meeting.createNote();
+              notes++;
+            }
+          }
+        }
         // } else if (!meeting.isExternal() && meeting.is1to1()) {
         //   // Handle 1-to-1 internal meetings
         //   if (this.config.meetingToNote) {
@@ -169,19 +206,9 @@ export class CalendarSync {
         //       notes++;
         //     }
         //   }
-        }
-      });
-
-      pageToken = events?.nextPageToken;
-      pageCount++;
-      if (!this.ctx.DEBUG) {
-        this.properties.setProperty('syncToken', events?.nextSyncToken || '');
-        this.properties.setProperty('pageToken', events?.nextPageToken || '');
-        this.ctx.log.debug('Sync token updated: ' + events?.nextSyncToken);
       }
-    } while (pageToken && pageCount < 5);
+    });
 
-    this.ctx.log.info(blockers + ' blockers created');
-    this.ctx.log.info(notes + ' notes created');
+    return [blockers, notes];
   }
 }

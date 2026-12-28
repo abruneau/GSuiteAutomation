@@ -1,4 +1,4 @@
-import { Meeting } from './meeting';
+import { Meeting, isResourceAttendee } from './meeting';
 
 import { extractDomainsFromList } from '../Mail/domain';
 import { titleCase } from '../helpers';
@@ -56,6 +56,7 @@ export class MeetingNote {
     >();
 
     for (const a of this.meeting.event.attendees ?? []) {
+      if (isResourceAttendee(a)) continue;
       if (!a.self && a.email) seen.set(a.email, a);
     }
     // Add organizer only if not self and not already in seen
@@ -94,7 +95,7 @@ export class MeetingNote {
 
     // Create stub contacts for attendees not found in GContacts
     for (const a of this.meeting.event.attendees ?? []) {
-      if (a.self || !a.email) continue;
+      if (a.self || !a.email || isResourceAttendee(a)) continue;
       const emailLower = a.email.toLowerCase();
       if (!contactMap.has(emailLower)) {
         const parsed = this.parseName(a.displayName, a.email);
@@ -474,7 +475,11 @@ export class MeetingNote {
     }
     // Persist to Calendar API so the note ID survives future syncs.
     // Best-effort: rate limit errors are logged and skipped so the sync continues.
-    if (!this.meeting.ctx.DEBUG && this.meeting.event.id) {
+    if (
+      !this.meeting.ctx.DEBUG &&
+      this.meeting.event.id &&
+      !this.meeting.isRecurring()
+    ) {
       try {
         const calendarId = CalendarApp.getDefaultCalendar().getId();
         Calendar?.Events?.patch(

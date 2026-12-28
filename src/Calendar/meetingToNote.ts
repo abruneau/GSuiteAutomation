@@ -96,10 +96,10 @@ export class MeetingNote {
     const contactMap = ctx.contacts ?? new Map<string, string>();
 
     // Create stub contacts for attendees not found in GContacts
-    for (const a of ctx.contacts ? (this.meeting.event.attendees ?? []) : []) {
+    for (const a of this.meeting.event.attendees ?? []) {
       if (a.self || !a.email || isResourceAttendee(a)) continue;
       const emailLower = a.email.toLowerCase();
-      if (!contactMap.has(emailLower)) {
+      if (ctx.contacts && !ctx.contacts.has(emailLower)) {
         const parsed = this.parseName(a.displayName, a.email);
         createStubContact(ctx, a.email, parsed);
       }

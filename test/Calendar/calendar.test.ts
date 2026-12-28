@@ -262,6 +262,158 @@ describe('CalendarSync', () => {
       expect(ctx.log.info).toHaveBeenCalledWith('All Day Event (1/15/2024)');
     });
 
+    describe('notes of cancelled occurrences', () => {
+      const inHours = (h: number) =>
+        new Date(Date.now() + h * 3600 * 1000).toISOString();
+      const occurrence = (id: string, note: string) => ({
+        id,
+        recurringEventId: 'series-id',
+        status: 'confirmed',
+        start: { dateTime: inHours(24) },
+        end: { dateTime: inHours(25) },
+        extendedProperties: { private: { note, noteEvent: id } },
+      });
+      const file = { setTrashed: jest.fn() };
+      let stored: { [k: string]: string };
+      let upcoming: any[];
+      const get = jest.fn();
+
+      beforeEach(() => {
+        stored = {};
+        upcoming = [];
+        mockProperties.getProperty.mockImplementation(k => stored[k] ?? null);
+        mockProperties.setProperty.mockImplementation((k, v) => {
+          stored[k] = v;
+        });
+        (global as any).Calendar.Events.list.mockImplementation(
+          (_id: string, opts: any) => ({
+            items: opts.singleEvents ? upcoming : [],
+          })
+        );
+        (global as any).Calendar.Events.get = get;
+        (global as any).DriveApp = { getFileById: jest.fn(() => file) };
+      });
+
+      afterEach(() => {
+        mockProperties.getProperty.mockReset();
+        mockProperties.setProperty.mockReset();
+      });
+
+      const syncThenRemove = (left: any[] = []) => {
+        upcoming = [occurrence('a', 'note-a'), ...left];
+        calendarSync.sync();
+        upcoming = left;
+        calendarSync.sync();
+      };
+
+      it('trashes the note once Google says it is cancelled', () => {
+        get.mockReturnValue({ id: 'a', status: 'cancelled' });
+
+        syncThenRemove([occurrence('b', 'note-b')]);
+        calendarSync.sync();
+
+        expect(DriveApp.getFileById).toHaveBeenCalledWith('note-a');
+        expect(file.setTrashed).toHaveBeenCalledTimes(1);
+        expect(get).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the note of an occurrence moved out of the window', () => {
+        get.mockReturnValue({ id: 'a', status: 'confirmed' });
+
+        syncThenRemove();
+
+        expect(file.setTrashed).not.toHaveBeenCalled();
+      });
+
+      it('keeps the note and checks again when the lookup fails', () => {
+        get.mockImplementationOnce(() => {
+          throw new Error('Rate Limit Exceeded');
+        });
+        get.mockReturnValue({ id: 'a', status: 'cancelled' });
+
+        syncThenRemove();
+        expect(file.setTrashed).not.toHaveBeenCalled();
+
+        calendarSync.sync();
+        expect(file.setTrashed).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps notes of occurrences that already took place', () => {
+        const ended = { a: ['note-a', inHours(-1)] };
+        stored.occurrenceNotes = JSON.stringify(ended);
+
+        calendarSync.sync();
+
+        expect(get).not.toHaveBeenCalled();
+        expect(file.setTrashed).not.toHaveBeenCalled();
+        expect(stored.occurrenceNotes).toBe('{}');
+      });
+
+      it('keeps a note still used by another occurrence', () => {
+        get.mockReturnValue({ id: 'a', status: 'cancelled' });
+
+        syncThenRemove([occurrence('b', 'note-a')]);
+
+        expect(file.setTrashed).not.toHaveBeenCalled();
+      });
+
+      it('moves on when the note file no longer exists', () => {
+        get.mockReturnValue({ id: 'a', status: 'cancelled' });
+        (DriveApp.getFileById as jest.Mock).mockImplementation(() => {
+          throw new Error('File not found');
+        });
+
+        syncThenRemove([occurrence('b', 'note-b')]);
+
+        expect(Object.keys(JSON.parse(stored.occurrenceNotes))).toEqual(['b']);
+      });
+
+      it('trashes nothing in DEBUG mode', () => {
+        const known = JSON.stringify({ a: ['note-a', inHours(5)] });
+        stored.occurrenceNotes = known;
+        ctx.DEBUG = true;
+        get.mockReturnValue({ id: 'a', status: 'cancelled' });
+
+        calendarSync.sync();
+
+        expect(file.setTrashed).not.toHaveBeenCalled();
+        expect(stored.occurrenceNotes).toBe(known);
+      });
+
+      it.each([
+        ['past', -25, 0],
+        ['undated', NaN, 0],
+        ['upcoming', 24, 1],
+      ])(
+        'handles a %s occurrence reported as cancelled with its details',
+        (_name, hours, removed) => {
+          const event = {
+            ...occurrence('a', 'note-a'),
+            status: 'cancelled',
+            end: hours ? { dateTime: inHours(hours + 1) } : undefined,
+          };
+          (global as any).Calendar.Events.list.mockImplementation(
+            (_id: string, opts: any) => ({
+              items: opts.singleEvents ? [] : [event],
+            })
+          );
+          const mockMeeting = {
+            title: 'Weekly',
+            event,
+            note: jest.fn(() => file),
+            blockers: jest.fn(() => []),
+            isExternal: jest.fn(() => true),
+            removeNote: jest.fn(),
+          };
+          (Meeting as jest.Mock).mockImplementationOnce(() => mockMeeting);
+
+          calendarSync.sync();
+
+          expect(mockMeeting.removeNote).toHaveBeenCalledTimes(removed);
+        }
+      );
+    });
+
     it('should handle sync token invalidation', () => {
       const error = new Error(
         'Sync token is no longer valid, a full sync is required.'

@@ -3,6 +3,20 @@ import { Email } from '../Mail/email';
 import { getRelativeDate } from '../helpers';
 import { MeetingNote } from './meetingToNote';
 
+/**
+ * Rooms, equipment and secondary calendars are attendees in the API but are not
+ * people. Workspace always gives them a `*.calendar.google.com` address, whose
+ * root domain would otherwise resolve to the "Google" account.
+ */
+export function isResourceAttendee(
+  attendee: GoogleAppsScript.Calendar.Schema.EventAttendee
+): boolean {
+  return (
+    !!attendee.resource ||
+    !!attendee.email?.toLowerCase().endsWith('.calendar.google.com')
+  );
+}
+
 function formatTitle(title: string): string {
   return title
     .replace(/[/:|#<>[\]]/g, '')
@@ -43,10 +57,18 @@ export class Meeting {
     return cal.getEvents(start, end, { search: 'block' });
   }
 
+  /**
+   * Instances inherit the series' extendedProperties, so a stored note ID on a
+   * recurring event points every occurrence at the same note.
+   */
+  isRecurring(): boolean {
+    return !!(this.event.recurrence || this.event.recurringEventId);
+  }
+
   note(): GoogleAppsScript.Drive.File | null {
     // First try to get note by stored file ID
     const noteId = this.event.extendedProperties?.private?.note;
-    if (noteId) {
+    if (noteId && !this.isRecurring()) {
       try {
         return DriveApp.getFileById(noteId);
       } catch (e) {
@@ -82,7 +104,7 @@ export class Meeting {
     }
     // Persist to Calendar API so the note ID survives future syncs.
     // Best-effort: rate limit errors are logged and skipped so the sync continues.
-    if (!this.ctx.DEBUG && this.event.id) {
+    if (!this.ctx.DEBUG && this.event.id && !this.isRecurring()) {
       try {
         const calendarId = CalendarApp.getDefaultCalendar().getId();
         Calendar?.Events?.patch(
@@ -99,7 +121,9 @@ export class Meeting {
   attendees(): Email[] {
     if (!this.attendyList.length) {
       const emails =
-        this.event.attendees?.map<string>(a => a.email || '') || [];
+        this.event.attendees
+          ?.filter(a => !isResourceAttendee(a))
+          .map<string>(a => a.email || '') || [];
       emails?.push(this.event.creator?.email || '');
       emails?.push(this.event.organizer?.email || '');
 

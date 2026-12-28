@@ -362,6 +362,33 @@ describe('CalendarSync', () => {
       expect(mockProperties.setProperty).not.toHaveBeenCalled();
     });
 
+    it('should process upcoming recurring instances outside the sync token', () => {
+      const instance = {
+        id: 'series-id_20240115T140000Z',
+        recurringEventId: 'series-id',
+        summary: 'Weekly',
+        status: 'confirmed',
+        start: { dateTime: '2024-01-15T14:00:00Z' },
+        end: { dateTime: '2024-01-15T15:00:00Z' },
+      };
+      (global as any).Calendar.Events.list.mockImplementation(
+        (_id: string, opts: any) =>
+          opts.singleEvents
+            ? { items: [instance, { ...mockEvents.items[0] }] }
+            : { items: [], nextPageToken: null, nextSyncToken: 'tok' }
+      );
+      (Meeting as jest.Mock).mockClear();
+
+      calendarSync.sync();
+
+      expect((global as any).Calendar.Events.list).toHaveBeenCalledWith(
+        'test-calendar-id',
+        expect.objectContaining({ singleEvents: true })
+      );
+      expect(Meeting).toHaveBeenCalledTimes(1);
+      expect(Meeting).toHaveBeenCalledWith(ctx, instance);
+    });
+
     it('should log summary statistics', () => {
       const mockMeeting = {
         title: 'Test Meeting',

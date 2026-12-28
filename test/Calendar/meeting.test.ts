@@ -437,6 +437,31 @@ describe('Meeting', () => {
     });
   });
 
+  describe('blockers', () => {
+    const calEvent = (title: string) => ({
+      getTitle: jest.fn(() => title),
+      getDescription: jest.fn(() => ''),
+      deleteEvent: jest.fn(),
+    });
+
+    it('removeBlocker only deletes events titled exactly "block"', () => {
+      const real = calEvent('Roadblock review');
+      const blocker = calEvent('block');
+      const cal = { getEvents: jest.fn(() => [real, blocker]) };
+
+      meeting.removeBlocker(cal as any);
+
+      expect(real.deleteEvent).not.toHaveBeenCalled();
+      expect(blocker.deleteEvent).toHaveBeenCalled();
+    });
+
+    it('does not mistake a real event for an existing blocker', () => {
+      const cal = { getEvents: jest.fn(() => [calEvent('Roadblock review')]) };
+
+      expect(meeting.blockers(cal as any)).toEqual([]);
+    });
+  });
+
   describe('createNote', () => {
     it('should create and save a new note', () => {
       const mockMeetingNote = {

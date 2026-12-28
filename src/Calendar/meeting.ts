@@ -54,7 +54,10 @@ export class Meeting {
     }
     const start = new Date(this.event.end?.dateTime || '');
     const end = getRelativeDate(start, 0, 0, 10);
-    return cal.getEvents(start, end, { search: 'block' });
+    // The search also matches real events such as "Roadblock review"
+    return cal
+      .getEvents(start, end, { search: 'block' })
+      .filter(e => e.getTitle() === 'block');
   }
 
   /**

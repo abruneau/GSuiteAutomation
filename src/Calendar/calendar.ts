@@ -96,14 +96,19 @@ export class CalendarSync {
    * unchanged occurrence entering the window would never get a note.
    */
   private processRecurringInstances(): [number, number] {
-    // ponytail: first page only (250 events), paginate if the window ever holds more
-    const events = Calendar?.Events?.list(this.cal.getId(), {
+    const items: GoogleAppsScript.Calendar.Schema.Event[] = [];
+    const options: { [k: string]: any } = {
       singleEvents: true,
       eventTypes: 'default',
       timeMin: new Date().toISOString(),
       timeMax: getRelativeDate(new Date(), 5, 0, 0).toISOString(),
-    });
-    return this.process(events?.items?.filter(e => e.recurringEventId) ?? []);
+    };
+    do {
+      const events = Calendar?.Events?.list(this.cal.getId(), options);
+      items.push(...(events?.items ?? []));
+      options.pageToken = events?.nextPageToken;
+    } while (options.pageToken);
+    return this.process(items.filter(e => e.recurringEventId));
   }
 
   private process(

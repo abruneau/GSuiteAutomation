@@ -433,6 +433,28 @@ describe('CalendarSync', () => {
       expect(mockMeeting.createBlocker).not.toHaveBeenCalled();
     });
 
+    it('reads every page of upcoming recurring instances', () => {
+      const occurrence = (id: string) => ({
+        ...mockEvents.items[0],
+        id,
+        recurringEventId: 'series-id',
+      });
+      (global as any).Calendar.Events.list.mockImplementation(
+        (_id: string, opts: any) => {
+          if (!opts.singleEvents) return { items: [] };
+          return opts.pageToken === 'p2'
+            ? { items: [occurrence('second')] }
+            : { items: [occurrence('first')], nextPageToken: 'p2' };
+        }
+      );
+      (Meeting as jest.Mock).mockClear();
+
+      calendarSync.sync();
+
+      const ids = (Meeting as jest.Mock).mock.calls.map(([, e]) => e.id);
+      expect(ids).toEqual(['first', 'second']);
+    });
+
     it('should process upcoming recurring instances outside the sync token', () => {
       const instance = {
         id: 'series-id_20240115T140000Z',
